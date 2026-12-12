@@ -1,0 +1,55 @@
+name: Render zach-d-films
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        description: "folder di projects/ (kosong = contoh bawaan engine)"
+        required: false
+        default: ""
+concurrency:
+  group: zach-${{ github.event.inputs.project || 'example' }}
+  cancel-in-progress: true
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - name: Setup kit (skill bawaan)
+        run: bash kit/setup.sh
+      - name: Siapkan project (langkah 2 SKILL.md)
+        run: |
+          P="${{ github.event.inputs.project }}"
+          if [ -z "$P" ]; then P=example; SRC=skills/zach-d-films/engine; else SRC="projects/$P"; fi
+          test -f "$SRC/src/shots.js"
+          rm -rf work && cp -R "$SRC" work && ln -sfn "$PWD/kit/node_modules" work/node_modules
+          echo "P=$P" >> "$GITHUB_ENV"
+      - name: Stills (langkah 6)
+        working-directory: work
+        env: { GL: swiftshader }
+        run: node render.mjs stills 1.5,5,10,15,20,25 stills
+      - name: Render (langkah 7)
+        working-directory: work
+        env: { GL: swiftshader }
+        run: node render.mjs video silent.mp4 30
+      - name: Mux audio + scale 1080x1920
+        working-directory: work
+        run: |
+          if [ -f audio/vo.wav ]; then
+            ffmpeg -y -v error -i silent.mp4 -i audio/vo.wav -map 0:v -map 1:a -vf scale=1080:1920:flags=lanczos -c:v libx264 -crf 17 -pix_fmt yuv420p -af "apad,loudnorm=I=-14:TP=-1.5" -c:a aac -b:a 192k -shortest "$P.mp4"
+          else
+            ffmpeg -y -v error -i silent.mp4 -vf scale=1080:1920:flags=lanczos -c:v libx264 -crf 17 -pix_fmt yuv420p "$P.mp4"
+          fi
+          ffprobe -v error -show_entries format=duration:stream=codec_name,width,height,r_frame_rate -of default=nw=1 "$P.mp4"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.P }}-mp4
+          path: |
+            work/${{ env.P }}.mp4
+            work/stills/
