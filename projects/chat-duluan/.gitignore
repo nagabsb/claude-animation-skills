@@ -1,0 +1,5 @@
+audio/tmp/
+node_modules
+stills/
+silent.mp4
+*.part.mp4

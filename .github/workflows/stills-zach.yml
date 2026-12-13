@@ -1,0 +1,40 @@
+name: Stills zach-d-films
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        description: "folder di projects/"
+        required: true
+      times:
+        description: "detik, pisah koma"
+        required: true
+        default: "0.7,2.2,3.7,5.2"
+concurrency:
+  group: stills-${{ github.event.inputs.project }}
+  cancel-in-progress: true
+jobs:
+  stills:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Setup kit (skill bawaan)
+        run: bash kit/setup.sh
+      - name: Stills (langkah 6 SKILL.md)
+        working-directory: projects/${{ github.event.inputs.project }}
+        env: { GL: swiftshader }
+        run: |
+          ln -sfn "$GITHUB_WORKSPACE/kit/node_modules" node_modules
+          node render.mjs stills "${{ github.event.inputs.times }}" stills 2>&1 | tee stills.log
+          ! grep -q "pageerror" stills.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stills-${{ github.event.inputs.project }}
+          path: |
+            projects/${{ github.event.inputs.project }}/stills/
+            projects/${{ github.event.inputs.project }}/stills.log
