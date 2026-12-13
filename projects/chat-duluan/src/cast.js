@@ -1,13 +1,21 @@
 // Tokoh "chat-duluan": versi kasual dari makeHuman (rangka & sendi SAMA dengan human.js,
 // jadi setPose / lerpPose / ikArm tetap jalan). Mulut selalu tertutup (VO = narator).
 import * as THREE from 'three';
-import { torsoShell } from './human.js';
+import { torsoShell, torsoR, TORSO_SX, TORSO_SZ } from './human.js';
+
+// shell badan dengan celah di depan (kemeja / kardigan / jaket terbuka)
+function openShell(y0, y1, off, gap = 0.32, rows = 30) {
+  const pts = [];
+  for (let i = 0; i <= rows; i++) { const y = y0 + (y1 - y0) * i / rows; pts.push(new THREE.Vector2(torsoR(y) + (typeof off === 'function' ? off(y) : off), y)); }
+  const g = new THREE.LatheGeometry(pts, 64, gap, Math.PI * 2 - gap * 2);
+  g.scale(TORSO_SX, 1, TORSO_SZ); g.computeVertexNormals(); return g;
+}
 import { fabricTexture, skinTexture, rng } from './textures.js';
 
 const FAB = fabricTexture(23);
 const SKINB = skinTexture(8);
 const shadowAll = o => { o.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } }); return o; };
-export const cloth = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.86, bumpMap: FAB, bumpScale: 0.9, ...o });
+export const cloth = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.86, bumpMap: FAB, bumpScale: 0.3, ...o });
 const skinMat = color => new THREE.MeshPhysicalMaterial({ color, roughness: 0.55, sheen: 0.45, sheenColor: new THREE.Color(0xffd2bc), sheenRoughness: 0.5, bumpMap: SKINB, bumpScale: 0.35, clearcoat: 0.06 });
 const hairMat = (color, gloss = 0.5) => new THREE.MeshPhysicalMaterial({ color, roughness: gloss, clearcoat: 0.35, clearcoatRoughness: 0.4, bumpMap: FAB, bumpScale: 1.4 });
 const plain = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.5, ...o });
@@ -48,14 +56,14 @@ function buildHead(o, M) {
   const fem = !!o.female;
   head.add(sph(0.1, M.skin, [0, 0.095, 0], [0.88, 1.1, 1.0], 48));
   head.add(sph(0.08, M.skin, [0, 0.06, 0.022], fem ? [0.98, 0.82, 0.96] : [1.05, 0.86, 1.0], 40));
-  head.add(sph(fem ? 0.046 : 0.05, M.skin, [0, 0.02, 0.062], [1.0, 0.9, 0.85], 32));
+  head.add(sph(fem ? 0.04 : 0.05, M.skin, [0, fem ? 0.026 : 0.02, fem ? 0.058 : 0.062], fem ? [1.05, 0.95, 0.85] : [1.0, 0.9, 0.85], 32));
   head.add(sph(0.068, M.skin, [0, 0.04, 0.02], [fem ? 1.0 : 1.08, 0.75, 1.0], 32));
   // hidung (lebih kecil untuk cewek)
   const nk = fem ? 0.8 : 1;
   head.add(sph(0.016 * nk, M.skin, [0, 0.083, 0.104], [0.85, 1.9, 1.15]));
   head.add(sph(0.018 * nk, M.skin, [0, 0.065, 0.11], [1.25, 0.95, 1.1]));
   // mata: besar & ekspresif (kartun). o.mono = kelopak sedikit lebih turun (Felicia)
-  const lidBase = o.mono ? 0.55 : 0.28;
+  const lidBase = o.mono ? 0.12 : -0.2;
   for (const s of [-1, 1]) {
     const ey = sph(0.019, M.eyeWhite, [s * 0.036, 0.112, 0.078], [1.05, o.mono ? 0.86 : 1, 1]); head.add(ey);
     head.add(sph(0.0105, M.iris, [s * 0.036, 0.112, 0.094], [1, 1, 0.45]));
@@ -73,30 +81,29 @@ function buildHead(o, M) {
   // mulut tertutup: dua belahan yang bisa senyum / cemberut
   const mw = fem ? 0.017 : 0.02;
   for (const s of [-1, 1]) {
-    const half = new THREE.Group(); half.position.set(0, 0.03, 0.098); head.add(half);
+    const half = new THREE.Group(); half.position.set(0, 0.032, 0.1045); head.add(half);
     const m = new THREE.Mesh(new THREE.CapsuleGeometry(0.0032, mw, 4, 8), M.lipLine);
     m.rotation.z = Math.PI / 2; m.position.x = s * mw / 2; half.add(m); P['mouth' + s] = half;
   }
-  head.add(sph(0.018, M.lip, [0, 0.022, 0.095], [1.05, 0.32, 0.45])); // bibir bawah
-  if (o.blush) for (const s of [-1, 1]) head.add(sph(0.016, M.blush, [s * 0.058, 0.07, 0.083], [1.2, 0.7, 0.4]));
+  head.add(sph(0.016, M.lip, [0, 0.025, 0.1015], [1.05, 0.3, 0.4])); // bibir bawah
+  if (o.blush) for (const s of [-1, 1]) { const b = sph(0.017, M.blush, [s * 0.056, 0.068, 0.0905], [1.2, 0.75, 0.22]); b.rotation.y = s * 0.55; head.add(b); }
 
   // ---------- rambut ----------
   const H = M.hair;
   const capG = new THREE.SphereGeometry(0.107, 48, 24, 0, Math.PI * 2, 0, 1.5);
   const hairCap = new THREE.Mesh(capG, H); hairCap.scale.set(0.91, 1.1, 1.03); hairCap.position.set(0, 0.104, -0.008); hairCap.rotation.x = -0.4; head.add(hairCap);
-  if (o.hairStyle === 'middle') { // Kevin: belah tengah klimis, dua sibakan
+  if (o.hairStyle === 'middle') { // Kevin: belah tengah klimis, rata di kepala
     for (const s of [-1, 1]) {
-      const sw = sph(0.06, H, [s * 0.045, 0.188, 0.04], [0.95, 0.42, 1.0]); sw.rotation.set(-0.25, 0, s * 0.42); head.add(sw);
-      const fr = sph(0.035, H, [s * 0.06, 0.16, 0.078], [0.8, 0.45, 0.55]); fr.rotation.z = s * 0.7; head.add(fr);
+      const sw = sph(0.072, H, [s * 0.036, 0.168, 0.018], [0.78, 0.36, 1.12]); sw.rotation.set(-0.3, 0, s * 0.38); head.add(sw);
+      const fr = sph(0.04, H, [s * 0.05, 0.158, 0.07], [0.95, 0.32, 0.6]); fr.rotation.set(-0.5, 0, s * 0.55); head.add(fr);
     }
     for (const s of [-1, 1]) head.add(sph(0.02, H, [s * 0.084, 0.115, -0.004], [0.3, 1.1, 0.9]));
   } else if (o.hairStyle === 'ponytail') { // Felicia: poni tipis + kuncir kuda + scrunchie putih
-    const bang = new THREE.Mesh(new THREE.SphereGeometry(0.111, 40, 16, -1.05, 2.1, 0.55, 0.42), H);
-    bang.scale.set(0.92, 1.1, 1.06); bang.position.set(0, 0.104, -0.004); head.add(bang);
-    for (let i = 0; i < 7; i++) { // helai poni see-through
-      const a = -0.6 + i * 0.2;
-      const st = new THREE.Mesh(new THREE.CapsuleGeometry(0.0035, 0.04, 4, 6), H);
-      st.position.set(Math.sin(a) * 0.098, 0.15, Math.cos(a) * 0.098 * 1.02); st.rotation.set(0.25, 0, a * 0.2); head.add(st);
+    const bang = new THREE.Mesh(new THREE.SphereGeometry(0.112, 40, 16, -1.0, 2.0, 0.5, 0.36), H);
+    bang.scale.set(0.93, 1.1, 1.07); bang.position.set(0, 0.104, -0.002); head.add(bang);
+    for (let i = 0; i < 5; i++) { // ujung poni bergerigi halus (menyatu dengan poni)
+      const a = -0.5 + i * 0.25;
+      const tip = sph(0.016, H, [Math.sin(a) * 0.098, 0.162, Math.cos(a) * 0.1], [1.2, 0.55, 0.35]); tip.rotation.y = a; head.add(tip);
     }
     for (const s of [-1, 1]) { const sd = sph(0.03, H, [s * 0.088, 0.09, 0.0], [0.35, 1.9, 0.7]); head.add(sd); }
     const tieY = 0.14, tieZ = -0.1;
@@ -172,13 +179,13 @@ export function makePerson(o) {
     eyeWhite: new THREE.MeshPhysicalMaterial({ color: 0xf4f1ec, roughness: 0.15, clearcoat: 1 }),
     iris: new THREE.MeshPhysicalMaterial({ color: 0x3a2416, roughness: 0.2, clearcoat: 1 }),
     pupil: plain(0x0a0606), glint: new THREE.MeshBasicMaterial({ color: 0xffffff }),
-    lipLine: plain(0x4a1c18, { roughness: 0.8 }), lip: plain(o.female ? 0xd8707a : 0x9c5a4c, { roughness: 0.45 }),
-    blush: new THREE.MeshStandardMaterial({ color: 0xf08a8a, transparent: true, opacity: 0.35, roughness: 0.8 }),
+    lipLine: plain(o.female ? 0xc4566a : 0x5a2a22, { roughness: 0.8 }), lip: plain(o.female ? 0xd8707a : 0x9c5a4c, { roughness: 0.45 }),
+    blush: new THREE.MeshStandardMaterial({ color: 0xf08a8a, transparent: true, opacity: 0.22, roughness: 0.9, depthWrite: false }),
     gold: new THREE.MeshPhysicalMaterial({ color: 0xd8b25a, metalness: 1, roughness: 0.25 }),
     lens: new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.12, roughness: 0.05, clearcoat: 1 }),
     white: plain(0xfafafa, { roughness: 0.3 }), scrunchie: cloth(0xf7f4ee, { bumpScale: 2 }), curler: plain(0x3a7bd5, { roughness: 0.4 }),
     top: o.topType === 'daster' ? new THREE.MeshStandardMaterial({ map: batikTexture(), roughness: 0.9, bumpMap: FAB, bumpScale: 0.6 })
-      : cloth(o.top, o.topType === 'cardigan' ? { bumpScale: 3 } : o.topType === 'jacket' ? { roughness: 0.75, bumpScale: 1.8 } : {}),
+      : cloth(o.top, o.topType === 'cardigan' ? { bumpScale: 3 } : o.topType === 'jacket' ? { roughness: 0.8, bumpScale: 0.7 } : {}),
     inner: cloth(o.inner ?? 0xf4f2ee), bottom: cloth(o.bottom ?? 0x222222), shoe: plain(o.shoes ?? 0xf2f2f2, { roughness: 0.6 }),
     sole: plain(0xe8e4dc, { roughness: 0.7 }), sock: cloth(o.socks ?? 0xf7f7f7), glove: plain(0x18181a, { roughness: 0.8 }),
   };
@@ -187,7 +194,7 @@ export function makePerson(o) {
   const spine = new THREE.Group(); pelvis.add(spine);
   const chest = new THREE.Group(); chest.position.y = 0.2; spine.add(chest);
   const j = { root, pelvis, spine, chest };
-  const torsoMat = o.topType === 'shirt' ? M.top : M.top;
+  const torsoMat = ['shirt', 'cardigan', 'jacket'].includes(o.topType) ? M.inner : M.top;
   spine.add(new THREE.Mesh(torsoShell(-0.18, 0.2, 0), torsoMat));
   const ug = torsoShell(0.18, 0.58, 0); ug.translate(0, -0.2, 0); chest.add(new THREE.Mesh(ug, torsoMat));
 
@@ -213,6 +220,7 @@ export function makePerson(o) {
     if (o.sleeves === 'short') { const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.075, 0.08, 24, 1, true), M.top); cuff.material.side = THREE.DoubleSide; cuff.position.y = -0.2; sh.add(cuff); }
     if (longSleeve) { const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.047, 0.012, 8, 20), o.topType === 'cardigan' ? M.top : M.inner); cuff.rotation.x = Math.PI / 2; cuff.position.y = -0.235; el.add(cuff); }
     const wr = new THREE.Group(); wr.position.y = -0.27; el.add(wr);
+    wr.add(sph(0.037, handMat, [0, 0.005, 0], [1, 1.25, 0.8]));
     wr.add(fist(handMat, s));
     if (o.gloves) for (let i = 0; i < 4; i++) wr.add(sph(0.0115, M.skin, [-0.027 + i * 0.018, -0.112, 0.026]));
     j[k + 'Sh'] = sh; j[k + 'El'] = el; j[k + 'Wr'] = wr;
@@ -244,36 +252,30 @@ export function makePerson(o) {
   }
 
   // ---------- pakaian ----------
-  const front = (y, mat, w = 0.1, h = 0.4, z = 0.15) => box(w, h, 0.006, mat, [0, y, z]);
-  if (o.topType === 'shirt') { // kemeja linen oversize terbuka + kaos putih di dalam
-    const sh = torsoShell(-0.16, 0.56, y => 0.016 + Math.max(0, -y) * 0.06); sh.translate(0, -0.2, 0); chest.add(new THREE.Mesh(sh, M.top));
-    const lo = torsoShell(-0.2, 0.22, y => 0.02 + Math.max(0, -y) * 0.08); spine.add(new THREE.Mesh(lo, M.top));
-    spine.add(front(0.06, M.inner, 0.085, 0.5, 0.135)); chest.add(front(0.12, M.inner, 0.09, 0.28, 0.142));
-    for (const s of [-1, 1]) { // kerah & tepi kancing
-      chest.add(box(0.07, 0.035, 0.01, M.top, [s * 0.05, 0.345, 0.115], [-0.5, 0, s * 0.55]));
-      spine.add(box(0.012, 0.52, 0.01, M.top, [s * 0.05, 0.06, 0.142]));
-    }
-    chest.add(box(0.05, 0.055, 0.006, M.top, [-0.085, 0.16, 0.15])); // saku dada
+  if (o.topType === 'shirt') { // kemeja linen oversize terbuka, kaos putih (badan) terlihat di celah depan
+    const up = openShell(-0.16, 0.56, y => 0.016 + Math.max(0, -y) * 0.05, 0.3); up.translate(0, -0.2, 0); chest.add(new THREE.Mesh(up, M.top));
+    spine.add(new THREE.Mesh(openShell(-0.22, 0.22, y => 0.02 + Math.max(0, -y) * 0.07, 0.34), M.top));
+    for (const s of [-1, 1]) { const col = box(0.075, 0.028, 0.06, M.top, [s * 0.055, 0.35, 0.075], [-0.35, s * 0.4, s * 0.5]); chest.add(col); }
   }
   if (o.topType === 'cardigan') {
-    const sh = torsoShell(-0.12, 0.54, 0.014); sh.translate(0, -0.2, 0); chest.add(new THREE.Mesh(sh, M.top));
-    spine.add(new THREE.Mesh(torsoShell(-0.12, 0.22, 0.016), M.top));
-    chest.add(front(0.1, M.inner, 0.07, 0.3, 0.145));
-    for (let i = 0; i < 4; i++) chest.add(sph(0.007, M.white, [0.042, 0.2 - i * 0.07, 0.15]));
-    const neckl = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.0018, 6, 40, Math.PI), new THREE.MeshPhysicalMaterial({ color: 0xe0b85a, metalness: 1, roughness: 0.2 }));
-    neckl.position.set(0, 0.36, 0.06); neckl.rotation.set(1.2, 0, Math.PI); chest.add(neckl);
+    const up = openShell(-0.14, 0.54, 0.014, 0.22); up.translate(0, -0.2, 0); chest.add(new THREE.Mesh(up, M.top));
+    spine.add(new THREE.Mesh(openShell(-0.14, 0.22, 0.016, 0.24), M.top));
+    for (let i = 0; i < 4; i++) chest.add(sph(0.0065, M.white, [0.034, 0.2 - i * 0.075, 0.108 + (i > 1 ? 0.004 : 0)]));
+    const neckl = new THREE.Mesh(new THREE.TorusGeometry(0.058, 0.0018, 6, 40, Math.PI), new THREE.MeshPhysicalMaterial({ color: 0xe0b85a, metalness: 1, roughness: 0.2 }));
+    neckl.position.set(0, 0.355, 0.035); neckl.rotation.set(1.25, 0, Math.PI); chest.add(neckl);
   }
-  if (o.topType === 'jacket') { // jaket jeans penuh patch + kaos hitam
-    const sh = torsoShell(-0.14, 0.56, 0.022); sh.translate(0, -0.2, 0); chest.add(new THREE.Mesh(sh, M.top));
-    spine.add(new THREE.Mesh(torsoShell(-0.16, 0.22, 0.024), M.top));
-    chest.add(front(0.12, M.inner, 0.08, 0.3, 0.15)); spine.add(front(0.05, M.inner, 0.075, 0.3, 0.148));
+  if (o.topType === 'jacket') { // jaket jeans terbuka + kaos hitam + patch
+    const up = openShell(-0.14, 0.56, 0.022, 0.3); up.translate(0, -0.2, 0); chest.add(new THREE.Mesh(up, M.top));
+    spine.add(new THREE.Mesh(openShell(-0.16, 0.22, 0.024, 0.32), M.top));
     const PC = [0xd62828, 0xf7c548, 0x2a9d8f, 0xffffff, 0xf77f00];
     const R = rng(4);
     for (let i = 0; i < 6; i++) {
-      const s = i % 2 ? 1 : -1;
-      chest.add(box(0.035 + R() * 0.02, 0.03 + R() * 0.02, 0.006, plain(PC[i % PC.length]), [s * (0.08 + R() * 0.04), 0.02 + R() * 0.25, 0.155], [0, s * 0.3, R() - 0.5]));
+      const s = i % 2 ? 1 : -1, y = 0.03 + R() * 0.24, ang = s * (0.62 + R() * 0.35);
+      const r = torsoR(y + 0.2) + 0.026;
+      const pt = box(0.034 + R() * 0.018, 0.03 + R() * 0.018, 0.004, plain(PC[i % PC.length]), [Math.sin(ang) * r * TORSO_SX, y, Math.cos(ang) * r * TORSO_SZ], [0, ang * 0.8, R() - 0.5]);
+      chest.add(pt);
     }
-    for (const s of [-1, 1]) chest.add(box(0.09, 0.05, 0.02, M.top, [s * 0.06, 0.34, 0.11], [-0.6, 0, s * 0.6]));
+    for (const s of [-1, 1]) chest.add(box(0.08, 0.03, 0.05, M.top, [s * 0.06, 0.35, 0.07], [-0.4, s * 0.4, s * 0.5]));
   }
   if (o.topType === 'daster') { // daster batik panjang
     const d = pleatCone(0.2, 0.36, 1.05, M.top, 18, 0.012); d.position.y = -0.3; spine.add(d);
@@ -283,7 +285,7 @@ export function makePerson(o) {
     spine.add(new THREE.Mesh(torsoShell(-0.18, -0.08, 0.006), M.bottom));
     const belt = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.012, 8, 40), plain(0x2b1d14)); belt.rotation.x = Math.PI / 2; belt.scale.set(1.13, 0.66, 1); belt.position.y = -0.09; if (o.topType !== 'shirt') spine.add(belt);
   }
-  if (o.bottomType === 'skirt') { const sk = pleatCone(0.17, 0.27, 0.4, M.bottom); sk.position.y = -0.24; sk.scale.set(1.13, 1, 0.78); spine.add(sk); }
+  if (o.bottomType === 'skirt') { const sk = pleatCone(0.17, 0.28, 0.4, M.bottom, 18, 0.03); sk.position.y = -0.24; sk.scale.set(1.13, 1, 0.78); spine.add(sk); }
   if (o.female) root.scale.set(0.93, 0.95, 0.93);
   shadowAll(root);
 
@@ -309,7 +311,7 @@ export const FELICIA = { skin: 0xf3d0ad, hairColor: 0x0e0b0b, hairStyle: 'ponyta
 export const IBUKOS = { skin: 0xa8724f, hairColor: 0x221a16, hairStyle: 'curlers', female: true,
   topType: 'daster', sleeves: 'short', bottomType: 'dress', shoes: 0x3fae5a, shoeType: 'sandal' };
 export const TETANGGA = { skin: 0x9a6443, hairColor: 0x0f0d0c, hairStyle: 'buzz', gloves: true,
-  top: 0x4a6fa5, topType: 'jacket', inner: 0x151517, sleeves: 'long', bottom: 0x5a5e3a, bottomType: 'cargo', shoes: 0x2a1c14, shoeType: 'boot' };
+  top: 0x3f6496, topType: 'jacket', inner: 0x151517, sleeves: 'long', bottom: 0x5a5e3a, bottomType: 'cargo', shoes: 0x2a1c14, shoeType: 'boot' };
 
 // ---------- kucing oren gemuk ----------
 export function makeCat() {
